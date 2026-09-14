@@ -1,5 +1,5 @@
 <?php
-namespace Opencart\Catalog\Model\Extension\JovePay\Payment;
+namespace Opencart\Catalog\Model\Extension\Jovepay4x\Payment;
 
 
 
@@ -7,7 +7,7 @@ class Jovepay extends \Opencart\System\Engine\Model {
 
 	// OC 4.0.1
 	public function getMethod($address, $total) {
-		$this->load->language('extension/jovepay/payment/jovepay');
+		$this->load->language('extension/jovepay4x/payment/jovepay');
 		$method_data = array(
 			'code'       => 'jovepay',
 			'title'      => $this->config->get('payment_jovepay_title') ? $this->config->get('payment_jovepay_title') : $this->language->get('text_title'),
@@ -21,8 +21,8 @@ class Jovepay extends \Opencart\System\Engine\Model {
     // OC 4.0.2
     public function getMethods(array $address): array
     {
-        $this->load->language('extension/jovepay/payment/jovepay');
-        $logo = $this->config->get('config_url') . 'extension/jovepay/admin/view/image/jovepay/jovepay.png';
+        $this->load->language('extension/jovepay4x/payment/jovepay');
+        $logo = $this->config->get('config_url') . 'extension/jovepay4x/admin/view/image/payment/jovepay/logo.svg';
         $title = $this->config->get('payment_jovepay_title') ? $this->config->get('payment_jovepay_title') : $this->language->get('text_title');
 
         $option_data['jovepay'] = [

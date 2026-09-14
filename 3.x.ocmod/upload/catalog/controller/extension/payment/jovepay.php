@@ -58,6 +58,8 @@ class ControllerExtensionPaymentJovepay extends Controller
 			$jovepay_adr .= urlencode(base64_encode(json_encode($jovepay_args)));
 
 			$data['jovepay_link'] = $jovepay_adr;
+			$data['jovepay_logo'] = $this->config->get('config_url') . 'admin/view/image/payment/jovepay/logo.svg';
+			$data['jovepay_coins'] = $this->getCheckoutCoinIcons();
 
 			return $this->load->view('extension/payment/jovepay', $data);
 		}
@@ -125,8 +127,10 @@ class ControllerExtensionPaymentJovepay extends Controller
 			throw new \RuntimeException('Order not found', 404);
 		}
 
-		if (!$this->shouldUpdateStatus($order)) {
-			throw new \RuntimeException('Order already processed', 400);
+		$payment_status = isset($request_data['paymentStatus']) ? (string) $request_data['paymentStatus'] : '';
+
+		if (!$this->canApplyStatus($order, $payment_status)) {
+			throw new \RuntimeException('Invalid or terminal status transition', 400);
 		}
 
 		if (strtoupper($request_data['priceCurrency']) !== strtoupper($order['currency_code'])) {
@@ -137,18 +141,18 @@ class ControllerExtensionPaymentJovepay extends Controller
 			throw new \RuntimeException('Amount less than order total', 400);
 		}
 
-		if ($request_data['paymentStatus'] == 'finished') {
-			$this->update_status($valid_order_id, 'finished', 'Order has been paid.');
-		} else if ($request_data['paymentStatus'] == 'partially_paid') {
-			$this->update_status($valid_order_id, 'partially_paid', 'Your payment is partially paid. Please contact support@jovepay.com Amount received: ' . $request_data['actually_paid']);
-		} else if ($request_data['paymentStatus'] == 'confirming') {
-			$this->update_status($valid_order_id, 'confirming', 'Order is processing.');
-		} else if ($request_data['paymentStatus'] == 'confirmed') {
-			$this->update_status($valid_order_id, 'confirmed', 'Order is processing.');
-		} else if ($request_data['paymentStatus'] == 'sending') {
-			$this->update_status($valid_order_id, 'sending', 'Order is processing.');
-		} else if ($request_data['paymentStatus'] == 'failed') {
-			$this->update_status($valid_order_id, 'failed', 'Order is failed. Please contact support@jovepay.com');
+		if ($payment_status == 'finished') {
+			$this->update_status($valid_order_id, 'finished', 'JOVEpay: Order has been paid.');
+		} else if ($payment_status == 'partially_paid') {
+			$this->update_status($valid_order_id, 'partially_paid', 'JOVEpay: Your payment is partially paid. Please contact support@jovepay.com Amount received: ' . $request_data['actually_paid']);
+		} else if ($payment_status == 'confirming') {
+			$this->update_status($valid_order_id, 'confirming', 'JOVEpay: Order is processing.');
+		} else if ($payment_status == 'confirmed') {
+			$this->update_status($valid_order_id, 'confirmed', 'JOVEpay: Order is processing.');
+		} else if ($payment_status == 'sending') {
+			$this->update_status($valid_order_id, 'sending', 'JOVEpay: Order is processing.');
+		} else if ($payment_status == 'failed') {
+			$this->update_status($valid_order_id, 'failed', 'JOVEpay: Order is failed. Please contact support@jovepay.com');
 		}
 	}
 
@@ -157,9 +161,12 @@ class ControllerExtensionPaymentJovepay extends Controller
 		if ($this->session->data['payment_method']['code'] == 'jovepay') {
 			$this->load->model('checkout/order');
 
-			// $order = $this->model_checkout_order->getOrder($this->session->data['order_id']);
-            //TODO: Ensure that this order update is the first thing to happen before backend sends status update. Currently, this is not the case.		
-			$this->model_checkout_order->addOrderHistory($this->session->data['order_id'], $this->config->get('payment_jovepay_confirmed_status_id'), '', '');
+			$order_id = $this->session->data['order_id'];
+			$order = $this->model_checkout_order->getOrder($order_id);
+
+			if ($order && $this->canApplyStatus($order, 'confirmed')) {
+				$this->model_checkout_order->addOrderHistory($order_id, $this->config->get('payment_jovepay_confirmed_status_id'), '', '');
+			}
 
 			$this->response->redirect($this->url->link('checkout/success'));
 		}
@@ -171,14 +178,64 @@ class ControllerExtensionPaymentJovepay extends Controller
 		$this->model_checkout_order->addOrderHistory($order_id, $order_status_id, $comment, true);
 	}
 
-	private function shouldUpdateStatus(array $order): bool
+	/**
+	 * Allowed OpenCart progression: sending → confirming → confirmed → finished.
+	 * Failed, finished, and partially_paid are terminal and cannot change.
+	 * Sending may advance to confirming or confirmed.
+	 */
+	private function canApplyStatus(array $order, string $new_status): bool
 	{
-		$terminal = [
-			(int) $this->config->get('payment_jovepay_finished_status_id'),
-			(int) $this->config->get('payment_jovepay_failed_status_id'),
-		];
+		$progression = array(
+			'sending'    => 1,
+			'confirming' => 2,
+			'confirmed'  => 3,
+			'finished'   => 4,
+		);
+		$terminal = array('finished', 'failed', 'partially_paid');
 
-		return !in_array((int) $order['order_status_id'], $terminal, true);
+		if (!isset($progression[$new_status]) && !in_array($new_status, $terminal, true)) {
+			return false;
+		}
+
+		$current = $this->resolveCurrentJovepayStatus($order);
+
+		if ($current !== null && in_array($current, $terminal, true)) {
+			return false;
+		}
+
+		if (in_array($new_status, array('failed', 'partially_paid'), true)) {
+			return true;
+		}
+
+		if ($current === null) {
+			return isset($progression[$new_status]);
+		}
+
+		if (!isset($progression[$current], $progression[$new_status])) {
+			return false;
+		}
+
+		return $progression[$new_status] >= $progression[$current];
+	}
+
+	private function resolveCurrentJovepayStatus(array $order): ?string
+	{
+		$current_id = (int) $order['order_status_id'];
+
+		if ($current_id === 0) {
+			return null;
+		}
+
+		// Prefer later progression steps when multiple JOVEpay statuses share an OC status id.
+		foreach (array('finished', 'confirmed', 'confirming', 'sending', 'partially_paid', 'failed') as $status) {
+			$configured = (int) $this->config->get('payment_jovepay_' . $status . '_status_id');
+
+			if ($configured && $configured === $current_id) {
+				return $status;
+			}
+		}
+
+		return null;
 	}
 
 	private function jsonResponse(int $status, array $payload): void
@@ -205,5 +262,31 @@ class ControllerExtensionPaymentJovepay extends Controller
 			$this->response->redirect($this->url->link('checkout/cart', '', true));
 		}
 		$this->response->redirect($this->url->link('checkout/checkout', '', true));
+	}
+
+	/**
+	 * Overlapping coin icons shown after the confirm button at checkout.
+	 *
+	 * @return array<int, array{src: string, alt: string, z_index: int}>
+	 */
+	private function getCheckoutCoinIcons(): array
+	{
+		$base = $this->config->get('config_url') . 'admin/view/image/payment/jovepay/';
+
+		$icons = array(
+			array('src' => $base . 'btc.png', 'alt' => 'Bitcoin'),
+			array('src' => $base . 'eth.png', 'alt' => 'Ethereum'),
+			array('src' => $base . 'usdt.png', 'alt' => 'Tether'),
+			array('src' => $base . 'bnb.png', 'alt' => 'BNB'),
+		);
+
+		$total = count($icons);
+
+		foreach ($icons as $index => &$icon) {
+			$icon['z_index'] = $total - $index;
+		}
+		unset($icon);
+
+		return $icons;
 	}
 }

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <modification>
-	<name>JOVEpay Payment Gateway</name>
+	<name>Jovepay Crypto Payments</name>
 	<code>jovepay</code>
 	<version>1.0.0</version>
-	<author>JOVEpay</author>
+	<author>Jovepay</author>
 	<link>https://www.jovepay.com</link>
 	
 	<file path="admin/controller/extension/payment/jovepay.php">

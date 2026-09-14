@@ -1,161 +1,141 @@
 <?php
-namespace Opencart\Admin\Controller\Extension\JovePay\Payment;
-
-const JOVEPAY_VERSION = '1.0.0';
+namespace Opencart\Admin\Controller\Extension\Jovepay4x\Payment;
 
 class Jovepay extends \Opencart\System\Engine\Controller {
+	private array $error = [];
 
-    private $error = array();
+	private const DEFAULT_TITLE = 'JOVEpay Crypto Payments';
 
-	public function index() {
-		$this->load->language('extension/jovepay/payment/jovepay');
+	/** @var array<string, string> JOVEpay payment status => OpenCart order status name */
+	private const DEFAULT_ORDER_STATUS_NAMES = [
+		'finished'       => 'Processed',
+		'partially_paid' => 'Voided',
+		'confirming'     => 'Processing',
+		'confirmed'      => 'Processing',
+		'failed'         => 'Failed',
+		'sending'        => 'Pending',
+	];
+
+	public function index(): void {
+		$this->load->language('extension/jovepay4x/payment/jovepay');
 
 		$this->document->setTitle($this->language->get('heading_title'));
 
-		$this->load->model('setting/setting');
+		$data['breadcrumbs'] = [];
 
-		if (($this->request->server['REQUEST_METHOD'] == 'POST') && $this->validate()) {
-			$this->model_setting_setting->editSetting('payment_jovepay', $this->request->post);
-
-			$this->session->data['success'] = $this->language->get('text_success');
-
-			$this->response->redirect($this->url->link('marketplace/extension', 'user_token=' . $this->session->data['user_token'] . '&type=payment', true));
-		}
-
-		if (isset($this->error['warning'])) {
-			$data['error_warning'] = $this->error['warning'];
-		} else {
-			$data['error_warning'] = '';
-		}
-
-		if (isset($this->error['api_key'])) {
-			$data['error_api_key'] = $this->error['api_key'];
-		} else {
-			$data['error_api_key'] = '';
-		}
-		
-		if (isset($this->error['ipn_secret'])) {
-			$data['error_ipn_secret'] = $this->error['ipn_secret'];
-		} else {
-			$data['error_ipn_secret'] = '';
-		}
-
-		if (isset($this->error['title'])) {
-			$data['error_title'] = $this->error['title'];
-		} else {
-			$data['error_title'] = '';
-		}
-
-		$data['breadcrumbs'] = array();
-
-		$data['breadcrumbs'][] = array(
+		$data['breadcrumbs'][] = [
 			'text' => $this->language->get('text_home'),
-			'href' => $this->url->link('common/dashboard', 'user_token=' . $this->session->data['user_token'], true)
-		);
+			'href' => $this->url->link('common/dashboard', 'user_token=' . $this->session->data['user_token'])
+		];
 
-		$data['breadcrumbs'][] = array(
+		$data['breadcrumbs'][] = [
 			'text' => $this->language->get('text_extension'),
-			'href' => $this->url->link('marketplace/extension', 'user_token=' . $this->session->data['user_token'] . '&type=payment', true)
-		);
+			'href' => $this->url->link('marketplace/extension', 'user_token=' . $this->session->data['user_token'] . '&type=payment')
+		];
 
-		$data['breadcrumbs'][] = array(
+		$data['breadcrumbs'][] = [
 			'text' => $this->language->get('heading_title'),
-			'href' => $this->url->link('extension/jovepay/payment/jovepay', 'user_token=' . $this->session->data['user_token'], true)
-		);
+			'href' => $this->url->link('extension/jovepay4x/payment/jovepay', 'user_token=' . $this->session->data['user_token'])
+		];
 
-		$data['action'] = $this->url->link('extension/jovepay/payment/jovepay', 'user_token=' . $this->session->data['user_token'], true);
+		$separator = version_compare(VERSION, '4.0.2', '>=') ? '.' : '|';
 
-		$data['cancel'] = $this->url->link('marketplace/extension', 'user_token=' . $this->session->data['user_token'] . '&type=payment', true);
+		$data['save'] = $this->url->link('extension/jovepay4x/payment/jovepay' . $separator . 'save', 'user_token=' . $this->session->data['user_token']);
+		$data['back'] = $this->url->link('marketplace/extension', 'user_token=' . $this->session->data['user_token'] . '&type=payment');
 
-		if (isset($this->request->post['payment_jovepay_mode'])) {
-			$data['payment_jovepay_mode'] = $this->request->post['payment_jovepay_mode'];
-		} else {
-			$data['payment_jovepay_mode'] = $this->config->get('payment_jovepay_mode');
-		}
-		if (isset($this->request->post['payment_jovepay_theme'])) {
-			$data['payment_jovepay_theme'] = $this->request->post['payment_jovepay_theme'];
-		} else {
-			$data['payment_jovepay_theme'] = $this->config->get('payment_jovepay_theme');
-		}
+		$data['action'] = $data['save'];
+		$data['cancel'] = $data['back'];
+		$data['user_token'] = $this->session->data['user_token'];
 
-		if (isset($this->request->post['payment_jovepay_api_key'])) {
-			$data['payment_jovepay_api_key'] = $this->request->post['payment_jovepay_api_key'];
-		} else {
-			$data['payment_jovepay_api_key'] = $this->config->get('payment_jovepay_api_key');
-		}
-		
-		if (isset($this->request->post['payment_jovepay_ipn_secret'])) {
-			$data['payment_jovepay_ipn_secret'] = $this->request->post['payment_jovepay_ipn_secret'];
-		} else {
-			$data['payment_jovepay_ipn_secret'] = $this->config->get('payment_jovepay_ipn_secret');
-		}
-		
-		if (isset($this->request->post['payment_jovepay_title'])) {
-			$data['payment_jovepay_title'] = $this->request->post['payment_jovepay_title'];
-		} else {
-			$data['payment_jovepay_title'] = $this->config->get('payment_jovepay_title');
-		}
-		
-		if (isset($this->request->post['payment_jovepay_email'])) {
-			$data['payment_jovepay_email'] = $this->request->post['payment_jovepay_email'];
-		} else {
-			$data['payment_jovepay_email'] = $this->config->get('payment_jovepay_email');
-		}
+		$title = $this->config->get('payment_jovepay_title');
+		$data['payment_jovepay_title'] = ($title !== null && $title !== '') ? $title : self::DEFAULT_TITLE;
+		$data['payment_jovepay_mode'] = $this->config->get('payment_jovepay_mode');
+		$data['payment_jovepay_theme'] = $this->config->get('payment_jovepay_theme');
+		$data['payment_jovepay_api_key'] = $this->config->get('payment_jovepay_api_key');
+		$data['payment_jovepay_ipn_secret'] = $this->config->get('payment_jovepay_ipn_secret');
+		$data['payment_jovepay_email'] = $this->config->get('payment_jovepay_email');
+		$data['payment_jovepay_status'] = $this->config->get('payment_jovepay_status');
+		$data['payment_jovepay_sort_order'] = $this->config->get('payment_jovepay_sort_order');
 
-
-		$jovepay_statuses = array('finished', 'partially_paid', 'confirming', 'confirmed', 'sending', 'failed');
-		
-		foreach ($jovepay_statuses as $jovepay_status) {
-			if (isset($this->request->post['payment_jovepay_' . $jovepay_status . '_status_id'])) {
-				$data['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->request->post['payment_jovepay_finished_status_id'];
-			} elseif ($this->config->get('payment_jovepay_' . $jovepay_status . '_status_id')) {
-				$data['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->config->get('payment_jovepay_' . $jovepay_status . '_status_id');
-			} else {
-				$data['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->config->get('config_order_status_id');
-			}		
-		}
-		
 		$this->load->model('localisation/order_status');
 
 		$data['order_statuses'] = $this->model_localisation_order_status->getOrderStatuses();
+		$fallback = $this->config->get('config_order_status_id');
 
-		if (isset($this->request->post['payment_jovepay_status'])) {
-			$data['payment_jovepay_status'] = $this->request->post['payment_jovepay_status'];
-		} else {
-			$data['payment_jovepay_status'] = $this->config->get('payment_jovepay_status');
+		foreach (self::DEFAULT_ORDER_STATUS_NAMES as $jovepay_status => $default_name) {
+			$key = 'payment_jovepay_' . $jovepay_status . '_status_id';
+			$configured = $this->config->get($key);
+			$data[$key] = $configured ?: $this->getOrderStatusIdByName($data['order_statuses'], $default_name, $fallback);
 		}
 
-		if (isset($this->request->post['payment_jovepay_sort_order'])) {
-			$data['payment_jovepay_sort_order'] = $this->request->post['payment_jovepay_sort_order'];
-		} else {
-			$data['payment_jovepay_sort_order'] = $this->config->get('payment_jovepay_sort_order');
-		}
+		$data['error_warning'] = '';
+		$data['error_api_key'] = '';
+		$data['error_ipn_secret'] = '';
+		$data['error_title'] = '';
 
 		$data['header'] = $this->load->controller('common/header');
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['footer'] = $this->load->controller('common/footer');
 
-		$this->response->setOutput($this->load->view('extension/jovepay/payment/jovepay', $data));
+		$this->response->setOutput($this->load->view('extension/jovepay4x/payment/jovepay', $data));
 	}
 
-	private function validate() {
-		if (!$this->user->hasPermission('modify', 'extension/jovepay/payment/jovepay')) {
-			$this->error['warning'] = $this->language->get('error_permission');
+	public function save(): void {
+		$this->load->language('extension/jovepay4x/payment/jovepay');
+
+		$json = [];
+
+		if (!$this->user->hasPermission('modify', 'extension/jovepay4x/payment/jovepay')) {
+			$json['error']['warning'] = $this->language->get('error_permission');
 		}
 
-		if (!$this->request->post['payment_jovepay_ipn_secret']) {
-			$this->error['ipn_secret'] = $this->language->get('error_ipn_secret');
+		if (empty($this->request->post['payment_jovepay_api_key'])) {
+			$json['error']['api_key'] = $this->language->get('error_api_key');
 		}
 
-		if (!$this->request->post['payment_jovepay_title']) {
-			$this->error['title'] = $this->language->get('error_title');
+		if (empty($this->request->post['payment_jovepay_ipn_secret'])) {
+			$json['error']['ipn_secret'] = $this->language->get('error_ipn_secret');
 		}
 
-		if (!$this->request->post['payment_jovepay_api_key']) {
-			$this->error['api_key'] = $this->language->get('error_api_key');
+		if (empty($this->request->post['payment_jovepay_title'])) {
+			$json['error']['title'] = $this->language->get('error_title');
 		}
 
-		return !$this->error;
+		if (!$json) {
+			$this->load->model('setting/setting');
+			$this->model_setting_setting->editSetting('payment_jovepay', $this->request->post);
+			$json['success'] = $this->language->get('text_success');
+		}
+
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->setOutput(json_encode($json));
 	}
 
+	public function install(): void {
+		$this->load->model('setting/setting');
+		$this->load->model('localisation/order_status');
+
+		$order_statuses = $this->model_localisation_order_status->getOrderStatuses();
+		$fallback = $this->config->get('config_order_status_id');
+
+		$settings = [
+			'payment_jovepay_title' => self::DEFAULT_TITLE,
+		];
+
+		foreach (self::DEFAULT_ORDER_STATUS_NAMES as $jovepay_status => $name) {
+			$settings['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->getOrderStatusIdByName($order_statuses, $name, $fallback);
+		}
+
+		$this->model_setting_setting->editSetting('payment_jovepay', $settings);
+	}
+
+	private function getOrderStatusIdByName(array $order_statuses, string $name, $fallback) {
+		foreach ($order_statuses as $order_status) {
+			if (strcasecmp($order_status['name'], $name) === 0) {
+				return $order_status['order_status_id'];
+			}
+		}
+
+		return $fallback;
+	}
 }

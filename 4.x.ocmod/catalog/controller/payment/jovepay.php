@@ -1,5 +1,5 @@
 <?php
-namespace Opencart\Catalog\Controller\Extension\JovePay\Payment;
+namespace Opencart\Catalog\Controller\Extension\Jovepay4x\Payment;
 
 class Jovepay extends \Opencart\System\Engine\Controller
 {
@@ -8,7 +8,7 @@ class Jovepay extends \Opencart\System\Engine\Controller
 		parent::__construct($registry);
 
 		$this->load->model('checkout/order');
-		$this->load->model('extension/jovepay/payment/jovepay');
+		$this->load->model('extension/jovepay4x/payment/jovepay');
 	}
 
 	/*
@@ -23,7 +23,7 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			return;
 		}
 
-		$this->load->language('extension/jovepay/payment/jovepay');
+		$this->load->language('extension/jovepay4x/payment/jovepay');
 
 		$order = $this->model_checkout_order->getOrder($this->session->data['order_id']);
 		if (!$order) {
@@ -45,10 +45,10 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			'customerName' => $order['payment_firstname'],
 			'customerEmail' => $order['email'],
 			'ipnCallbackUrl' => $this->config->get('config_url')
-				. 'index.php?route=extension/jovepay/payment/jovepay'
+				. 'index.php?route=extension/jovepay4x/payment/jovepay'
 				. $separator . 'callback',
 			'successUrl' => $this->config->get('config_url')
-				. 'index.php?route=extension/jovepay/payment/jovepay'
+				. 'index.php?route=extension/jovepay4x/payment/jovepay'
 				. $separator . 'confirm&order_id=' . $order['order_id'],
 			'cancelUrl' => $this->url->link('checkout/checkout', '', true),
 			'products' => [],
@@ -78,8 +78,10 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			'https://www.jovepay.com/pay/payment?locale=' . $locale
 			. '&theme=' . $this->config->get('payment_jovepay_theme')
 			. '&params=' . urlencode(base64_encode(json_encode($args)));
+		$data['jovepay_logo'] = $this->config->get('config_url') . 'extension/jovepay4x/admin/view/image/payment/jovepay/logo.svg';
+		$data['jovepay_coins'] = $this->getCheckoutCoinIcons();
 
-		return $this->load->view('extension/jovepay/payment/jovepay', $data);
+		return $this->load->view('extension/jovepay4x/payment/jovepay', $data);
 	}
 
 	/*
@@ -149,8 +151,10 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			throw new \RuntimeException('Order not found', 404);
 		}
 
-		if (!$this->shouldUpdateStatus($order)) {
-			throw new \RuntimeException('Order already processed', 400);
+		$payment_status = isset($data['paymentStatus']) ? (string) $data['paymentStatus'] : '';
+
+		if (!$this->canApplyStatus($order, $payment_status)) {
+			throw new \RuntimeException('Invalid or terminal status transition', 400);
 		}
 
 		if (strtoupper($data['priceCurrency']) !== strtoupper($order['currency_code'])) {
@@ -161,34 +165,85 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			throw new \RuntimeException('Amount less than order total', 400);
 		}
 
-		$this->applyPaymentStatus($order_id, $data['paymentStatus'], $data);
+		$this->applyPaymentStatus($order_id, $payment_status, $data);
 	}
 
 	private function applyPaymentStatus(int $order_id, string $status, array $data): void
 	{
-		if ($data['paymentStatus'] == 'finished') {
-			$this->update_status($order_id, 'finished', 'Order has been paid.');
-		} else if ($data['paymentStatus'] == 'partially_paid') {
-			$this->update_status($order_id, 'partially_paid', 'Your payment is partially paid. Please contact support@jovepay.com Amount received: ' . $request_data['actually_paid']);
-		} else if ($data['paymentStatus'] == 'confirming') {
-			$this->update_status($order_id, 'confirming', 'Order is processing.');
-		} else if ($data['paymentStatus'] == 'confirmed') {
-			$this->update_status($order_id, 'confirmed', 'Order is processing.');
-		} else if ($data['paymentStatus'] == 'sending') {
-			$this->update_status($order_id, 'sending', 'Order is processing.');
-		} else if ($data['paymentStatus'] == 'failed') {
-			$this->update_status($order_id, 'failed', 'Order is failed. Please contact support@jovepay.com');
+		if ($status == 'finished') {
+			$this->update_status($order_id, 'finished', 'JOVEpay: Order has been paid.');
+		} else if ($status == 'partially_paid') {
+			$received = $data['actually_paid'] ?? '';
+			$this->update_status($order_id, 'partially_paid', 'JOVEpay: Your payment is partially paid. Please contact support@jovepay.com Amount received: ' . $received);
+		} else if ($status == 'confirming') {
+			$this->update_status($order_id, 'confirming', 'JOVEpay: Order is processing.');
+		} else if ($status == 'confirmed') {
+			$this->update_status($order_id, 'confirmed', 'JOVEpay: Order is processing.');
+		} else if ($status == 'sending') {
+			$this->update_status($order_id, 'sending', 'JOVEpay: Order is processing.');
+		} else if ($status == 'failed') {
+			$this->update_status($order_id, 'failed', 'JOVEpay: Order is failed. Please contact support@jovepay.com');
 		}
 	}
 
-	private function shouldUpdateStatus(array $order): bool
+	/**
+	 * Allowed OpenCart progression: sending → confirming → confirmed → finished.
+	 * Failed, finished, and partially_paid are terminal and cannot change.
+	 * Sending may advance to confirming or confirmed.
+	 */
+	private function canApplyStatus(array $order, string $new_status): bool
 	{
-		$terminal = [
-			(int) $this->config->get('payment_jovepay_finished_status_id'),
-			(int) $this->config->get('payment_jovepay_failed_status_id'),
+		$progression = [
+			'sending'    => 1,
+			'confirming' => 2,
+			'confirmed'  => 3,
+			'finished'   => 4,
 		];
+		$terminal = ['finished', 'failed', 'partially_paid'];
 
-		return !in_array((int) $order['order_status_id'], $terminal, true);
+		if (!isset($progression[$new_status]) && !in_array($new_status, $terminal, true)) {
+			return false;
+		}
+
+		$current = $this->resolveCurrentJovepayStatus($order);
+
+		if ($current !== null && in_array($current, $terminal, true)) {
+			return false;
+		}
+
+		if (in_array($new_status, ['failed', 'partially_paid'], true)) {
+			return true;
+		}
+
+		if ($current === null) {
+			return isset($progression[$new_status]);
+		}
+
+		if (!isset($progression[$current], $progression[$new_status])) {
+			return false;
+		}
+
+		return $progression[$new_status] >= $progression[$current];
+	}
+
+	private function resolveCurrentJovepayStatus(array $order): ?string
+	{
+		$current_id = (int) $order['order_status_id'];
+
+		if ($current_id === 0) {
+			return null;
+		}
+
+		// Prefer later progression steps when multiple JOVEpay statuses share an OC status id.
+		foreach (['finished', 'confirmed', 'confirming', 'sending', 'partially_paid', 'failed'] as $status) {
+			$configured = (int) $this->config->get('payment_jovepay_' . $status . '_status_id');
+
+			if ($configured && $configured === $current_id) {
+				return $status;
+			}
+		}
+
+		return null;
 	}
 
 	/*
@@ -222,11 +277,13 @@ class Jovepay extends \Opencart\System\Engine\Controller
 				return $this->redirectError('Invalid payment method.');
 			}
 		}
-		//TODO: Ensure that this order update is the first thing to happen before backend sends status update
-		$this->model_checkout_order->addHistory(
-			$order['order_id'],
-			$this->config->get('payment_jovepay_confirmed_status_id')
-		);
+		// TODO: Ensure that this order update is the first thing to happen before backend sends status update
+		if ($this->canApplyStatus($order, 'confirmed')) {
+			$this->model_checkout_order->addHistory(
+				$order['order_id'],
+				$this->config->get('payment_jovepay_confirmed_status_id')
+			);
+		}
 
 		$this->response->redirect($this->url->link('checkout/success', '', true));
 	}
@@ -267,5 +324,31 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			$this->response->redirect($this->url->link('checkout/cart', '', true));
 		}
 		$this->response->redirect($this->url->link('checkout/checkout', '', true));
+	}
+
+	/**
+	 * Overlapping coin icons shown after the confirm button at checkout.
+	 *
+	 * @return array<int, array{src: string, alt: string, z_index: int}>
+	 */
+	private function getCheckoutCoinIcons(): array
+	{
+		$base = $this->config->get('config_url') . 'extension/jovepay4x/admin/view/image/payment/jovepay/';
+
+		$icons = [
+			['src' => $base . 'btc.png', 'alt' => 'Bitcoin'],
+			['src' => $base . 'eth.png', 'alt' => 'Ethereum'],
+			['src' => $base . 'usdt.png', 'alt' => 'Tether'],
+			['src' => $base . 'bnb.png', 'alt' => 'BNB'],
+		];
+
+		$total = count($icons);
+
+		foreach ($icons as $index => &$icon) {
+			$icon['z_index'] = $total - $index;
+		}
+		unset($icon);
+
+		return $icons;
 	}
 }

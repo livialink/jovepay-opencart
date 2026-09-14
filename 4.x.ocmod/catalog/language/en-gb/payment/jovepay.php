@@ -1,2 +1,3 @@
 <?php
-$_['text_title'] = 'Pay with JovePay (Crypto)';
+$_['text_title'] = 'JOVEpay Crypto Payments';
+$_['button_confirm'] = 'Pay with Crypto';

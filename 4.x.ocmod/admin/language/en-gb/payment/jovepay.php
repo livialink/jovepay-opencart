@@ -6,7 +6,7 @@ $_['heading_title']					 = 'JOVEpay';
 $_['text_extension']				 = 'Extensions';
 $_['text_success']					 = 'Success: You have modified JOVEpay details!';
 $_['text_edit']                      = 'Edit JOVEpay Payments Standard';
-$_['text_jovepay']               = '<a target="_BLANK" href="https://jovepay.com"><img src="'.HTTP_SERVER.'../extension/jovepay/admin/view/image/payment/jovepay.png" src="view/image/payment/jovepay.png" alt="'. $_['heading_title'] .'" title="' . $_['heading_title'] . '" /></a>';
+$_['text_jovepay']               = '<a target="_BLANK" href="https://jovepay.com"><img src="../extension/jovepay4x/admin/view/image/payment/jovepay/logo.svg" alt="' . $_['heading_title'] . '" title="' . $_['heading_title'] . '" style="height:40px;" /></a>';
 
 // Entry
 $_['entry_email']					 = 'E-Mail';

@@ -1,9 +1,65 @@
+<style>
+.jpoc-payment-row {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	vertical-align: middle;
+	line-height: 1.2;
+}
+.jpoc-payment-icons__logo {
+	display: block;
+	width: 25px;
+	height: 25px;
+	object-fit: contain;
+	flex-shrink: 0;
+}
+.jpoc-payment-icons {
+	display: inline-flex;
+	align-items: center;
+	vertical-align: middle;
+	line-height: 1;
+	margin-inline-start: 0.25rem;
+}
+.jpoc-payment-icons__stack {
+	display: inline-flex;
+	align-items: center;
+	flex-direction: row;
+}
+.jpoc-payment-icons__coin {
+	display: block;
+	width: 1.5rem;
+	height: 1.5rem;
+	margin-inline-start: -0.45rem;
+	border-radius: 50%;
+	border: 2px solid #fff;
+	box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08);
+	object-fit: cover;
+	background: #fff;
+	position: relative;
+}
+.jpoc-payment-icons__stack .jpoc-payment-icons__coin:first-child {
+	margin-inline-start: 0;
+}
+@media (prefers-color-scheme: dark) {
+	.jpoc-payment-icons__coin {
+		border-color: #1e1e1e;
+		box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+	}
+}
+</style>
 <div class="buttons">
-	<div class="pull-left">
-	  <img src="admin/view/image/payment/jovepay.png"/>
-	</div>
-	</br>
-	<div class="pull-right">
-	  <a href="{{ jovepay_link }}" class="btn btn-primary">{{ button_confirm }}</a>
+	<div class="pull-right jpoc-payment-row">
+		<img class="jpoc-payment-icons__logo" src="{{ jovepay_logo }}" alt="JOVEpay" />
+		<a href="{{ jovepay_link }}" class="btn btn-primary">{{ button_confirm }}</a>
+		{% if jovepay_coins %}
+		<span class="jpoc-payment-icons" aria-hidden="true">
+			<span class="jpoc-payment-icons__stack">
+				{% for coin in jovepay_coins %}
+				<img class="jpoc-payment-icons__coin" src="{{ coin.src }}" alt="{{ coin.alt }}" style="z-index:{{ coin.z_index }}" />
+				{% endfor %}
+			</span>
+		</span>
+		{% endif %}
 	</div>
 </div>

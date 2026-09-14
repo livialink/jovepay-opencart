@@ -3,6 +3,37 @@ class ControllerExtensionPaymentJovepay extends Controller
 {
 	private $error = array();
 
+	const DEFAULT_TITLE = 'JOVEpay Crypto Payments';
+
+	/** @var array<string, string> JOVEpay payment status => OpenCart order status name */
+	const DEFAULT_ORDER_STATUS_NAMES = array(
+		'finished'       => 'Processed',
+		'partially_paid' => 'Voided',
+		'confirming'     => 'Processing',
+		'confirmed'      => 'Processing',
+		'failed'         => 'Failed',
+		'sending'        => 'Pending',
+	);
+
+	public function install()
+	{
+		$this->load->model('setting/setting');
+		$this->load->model('localisation/order_status');
+
+		$order_statuses = $this->model_localisation_order_status->getOrderStatuses();
+		$fallback = $this->config->get('config_order_status_id');
+
+		$settings = array(
+			'payment_jovepay_title' => self::DEFAULT_TITLE,
+		);
+
+		foreach (self::DEFAULT_ORDER_STATUS_NAMES as $jovepay_status => $name) {
+			$settings['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->getOrderStatusIdByName($order_statuses, $name, $fallback);
+		}
+
+		$this->model_setting_setting->editSetting('payment_jovepay', $settings);
+	}
+
 	public function index()
 	{
 		$this->load->language('extension/payment/jovepay');
@@ -67,7 +98,8 @@ class ControllerExtensionPaymentJovepay extends Controller
 		if (isset($this->request->post['payment_jovepay_title'])) {
 			$data['payment_jovepay_title'] = $this->request->post['payment_jovepay_title'];
 		} else {
-			$data['payment_jovepay_title'] = $this->config->get('payment_jovepay_title');
+			$title = $this->config->get('payment_jovepay_title');
+			$data['payment_jovepay_title'] = $title !== null && $title !== '' ? $title : self::DEFAULT_TITLE;
 		}
 		if (isset($this->request->post['payment_jovepay_mode'])) {
 			$data['payment_jovepay_mode'] = $this->request->post['payment_jovepay_mode'];
@@ -97,21 +129,22 @@ class ControllerExtensionPaymentJovepay extends Controller
 			$data['payment_jovepay_email'] = $this->config->get('payment_jovepay_email');
 		}
 
-		$jovepay_statuses = array('finished', 'partially_paid', 'confirming', 'confirmed', 'sending', 'failed');
-
-		foreach ($jovepay_statuses as $jovepay_status) {
-			if (isset($this->request->post['payment_jovepay_' . $jovepay_status . '_status_id'])) {
-				$data['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->request->post['payment_jovepay_finished_status_id'];
-			} elseif ($this->config->get('payment_jovepay_' . $jovepay_status . '_status_id')) {
-				$data['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->config->get('payment_jovepay_' . $jovepay_status . '_status_id');
-			} else {
-				$data['payment_jovepay_' . $jovepay_status . '_status_id'] = $this->config->get('config_order_status_id');
-			}
-		}
-
 		$this->load->model('localisation/order_status');
 
 		$data['order_statuses'] = $this->model_localisation_order_status->getOrderStatuses();
+		$fallback = $this->config->get('config_order_status_id');
+
+		foreach (self::DEFAULT_ORDER_STATUS_NAMES as $jovepay_status => $default_name) {
+			$key = 'payment_jovepay_' . $jovepay_status . '_status_id';
+
+			if (isset($this->request->post[$key])) {
+				$data[$key] = $this->request->post[$key];
+			} elseif ($this->config->get($key)) {
+				$data[$key] = $this->config->get($key);
+			} else {
+				$data[$key] = $this->getOrderStatusIdByName($data['order_statuses'], $default_name, $fallback);
+			}
+		}
 
 		if (isset($this->request->post['payment_jovepay_status'])) {
 			$data['payment_jovepay_status'] = $this->request->post['payment_jovepay_status'];
@@ -130,6 +163,17 @@ class ControllerExtensionPaymentJovepay extends Controller
 		$data['footer'] = $this->load->controller('common/footer');
 
 		$this->response->setOutput($this->load->view('extension/payment/jovepay', $data));
+	}
+
+	private function getOrderStatusIdByName(array $order_statuses, string $name, $fallback)
+	{
+		foreach ($order_statuses as $order_status) {
+			if (strcasecmp($order_status['name'], $name) === 0) {
+				return $order_status['order_status_id'];
+			}
+		}
+
+		return $fallback;
 	}
 
 	private function validate()

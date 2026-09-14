@@ -6,7 +6,7 @@ $_['heading_title']					 = 'JOVEpay';
 $_['text_extension']				 = 'Extensions';
 $_['text_success']					 = 'Success: You have modified JOVEpay details!';
 $_['text_edit']                      = 'Edit JOVEpay Payments Standard';
-$_['text_jovepay']               = '<a target="_BLANK" href="https://jovepay.com"><img src="view/image/payment/jovepay.png" alt="JOVEpay" title="JOVEpay"/></a>';
+$_['text_jovepay']               = '<a target="_BLANK" href="https://jovepay.com"><img src="view/image/payment/jovepay/logo.svg" alt="JOVEpay" title="JOVEpay"/></a>';
 
 // Entry
 $_['entry_email']					 = 'E-Mail';

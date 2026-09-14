@@ -1,5 +1,5 @@
 {
-  "name": "JOVEpay Payment Gateway",
+  "name": "JOVEpay Crypto Payments",
   "code": "jovepay",
   "version": "1.0.0",
   "author": "JOVEpay",
@@ -13,7 +13,11 @@
   "files": [
     "upload/admin/controller/extension/payment/jovepay.php",
     "upload/admin/language/en-gb/extension/payment/jovepay.php",
-    "upload/admin/view/image/payment/jovepay.png",
+    "upload/admin/view/image/payment/jovepay/logo.svg",
+    "upload/admin/view/image/payment/jovepay/btc.png",
+    "upload/admin/view/image/payment/jovepay/eth.png",
+    "upload/admin/view/image/payment/jovepay/usdt.png",
+    "upload/admin/view/image/payment/jovepay/bnb.png",
     "upload/admin/view/template/extension/payment/jovepay.twig",
     "upload/catalog/controller/extension/payment/jovepay.php",
     "upload/catalog/language/en-gb/extension/payment/jovepay.php",
@@ -30,7 +34,11 @@
   "install": {
     "admin/controller/extension/payment/jovepay.php": "admin/controller/extension/payment/jovepay.php",
     "admin/language/en-gb/extension/payment/jovepay.php": "admin/language/en-gb/extension/payment/jovepay.php",
-    "admin/view/image/payment/jovepay.png": "admin/view/image/payment/jovepay.png",
+    "admin/view/image/payment/jovepay/logo.svg": "admin/view/image/payment/jovepay/logo.svg",
+    "admin/view/image/payment/jovepay/btc.png": "admin/view/image/payment/jovepay/btc.png",
+    "admin/view/image/payment/jovepay/eth.png": "admin/view/image/payment/jovepay/eth.png",
+    "admin/view/image/payment/jovepay/usdt.png": "admin/view/image/payment/jovepay/usdt.png",
+    "admin/view/image/payment/jovepay/bnb.png": "admin/view/image/payment/jovepay/bnb.png",
     "admin/view/template/extension/payment/jovepay.twig": "admin/view/template/extension/payment/jovepay.twig",
     "catalog/controller/extension/payment/jovepay.php": "catalog/controller/extension/payment/jovepay.php",
     "catalog/language/en-gb/extension/payment/jovepay.php": "catalog/language/en-gb/extension/payment/jovepay.php",
