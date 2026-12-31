@@ -7,6 +7,11 @@ class Jovepay extends \Opencart\System\Engine\Model {
 
 	// OC 4.0.1
 	public function getMethod($address, $total) {
+		// Payments cannot be verified without the IPN secret.
+		if (trim((string) $this->config->get('payment_jovepay_api_key')) === '' || trim((string) $this->config->get('payment_jovepay_ipn_secret')) === '') {
+			return [];
+		}
+
 		$this->load->language('extension/jovepay4x/payment/jovepay');
 		$method_data = array(
 			'code'       => 'jovepay',
@@ -21,6 +26,11 @@ class Jovepay extends \Opencart\System\Engine\Model {
     // OC 4.0.2
     public function getMethods(array $address): array
     {
+        // Payments cannot be verified without the IPN secret.
+        if (trim((string) $this->config->get('payment_jovepay_api_key')) === '' || trim((string) $this->config->get('payment_jovepay_ipn_secret')) === '') {
+            return [];
+        }
+
         $this->load->language('extension/jovepay4x/payment/jovepay');
         $logo = $this->config->get('config_url') . 'extension/jovepay4x/admin/view/image/payment/jovepay/logo.svg';
         $title = $this->config->get('payment_jovepay_title') ? $this->config->get('payment_jovepay_title') : $this->language->get('text_title');

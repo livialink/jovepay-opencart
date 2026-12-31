@@ -176,6 +176,17 @@ For technical support, documentation, and assistance:
 
 ## Changelog
 
+### Version 1.0.1
+
+- Security: payment notifications are refused when the IPN secret is blank
+- Security: returning from the payment page no longer confirms an order; only a signed notification does
+- Security: a notification is refused for orders that do not use JOVEpay
+- Security: orders placed in a currency other than the shop's default are charged, and checked, at the converted total
+- JOVEpay is hidden at checkout until both the API key and IPN secret are set. Check both before updating
+- Testnet payments are refused when the shop is in live mode
+- Checkout parameters are now signed with your IPN secret, so changes made in the customer's browser can be detected
+- Orders whose total has fractions of a cent are no longer refused because of rounding
+
 ### Version 1.0.0 (Initial Release)
 
 - Initial release

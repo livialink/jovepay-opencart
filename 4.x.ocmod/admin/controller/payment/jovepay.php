@@ -89,11 +89,11 @@ class Jovepay extends \Opencart\System\Engine\Controller {
 			$json['error']['warning'] = $this->language->get('error_permission');
 		}
 
-		if (empty($this->request->post['payment_jovepay_api_key'])) {
+		if (trim($this->request->post['payment_jovepay_api_key'] ?? '') === '') {
 			$json['error']['api_key'] = $this->language->get('error_api_key');
 		}
 
-		if (empty($this->request->post['payment_jovepay_ipn_secret'])) {
+		if (trim($this->request->post['payment_jovepay_ipn_secret'] ?? '') === '') {
 			$json['error']['ipn_secret'] = $this->language->get('error_ipn_secret');
 		}
 

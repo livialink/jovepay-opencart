@@ -182,14 +182,14 @@ class ControllerExtensionPaymentJovepay extends Controller
 			$this->error['warning'] = $this->language->get('error_permission');
 		}
 
-		if (!$this->request->post['payment_jovepay_ipn_secret']) {
+		if (trim($this->request->post['payment_jovepay_ipn_secret']) === '') {
 			$this->error['ipn_secret'] = $this->language->get('error_ipn_secret');
 		}
 		if (!$this->request->post['payment_jovepay_title']) {
 			$this->error['title'] = $this->language->get('error_title');
 		}
 
-		if (!$this->request->post['payment_jovepay_api_key']) {
+		if (trim($this->request->post['payment_jovepay_api_key']) === '') {
 			$this->error['api_key'] = $this->language->get('error_api_key');
 		}
 

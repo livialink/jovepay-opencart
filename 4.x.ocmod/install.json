@@ -1,7 +1,7 @@
 {
   "name": "JOVEpay Crypto Payments",
   "code": "jovepay",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "JOVEpay",
   "link": "https://jovepay.com",
   "description": "Accept cryptocurrency payments with JOVEpay."

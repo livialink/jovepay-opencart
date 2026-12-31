@@ -56,11 +56,11 @@ class Jovepay extends \Opencart\System\Engine\Controller
 
 		foreach ($this->model_checkout_order->getTotals($order['order_id']) as $total) {
 			if ($total['code'] === 'shipping') {
-				$args['shipping'] += (float) $total['value'];
+				$args['shipping'] += $this->toOrderCurrency($total['value'], $order);
 			} elseif ($total['code'] === 'tax') {
-				$args['tax'] += (float) $total['value'];
+				$args['tax'] += $this->toOrderCurrency($total['value'], $order);
 			} elseif ($total['code'] === 'total') {
-				$args['priceAmount'] += (float) $total['value'];
+				$args['priceAmount'] += $this->toOrderCurrency($total['value'], $order);
 			}
 		}
 
@@ -68,10 +68,14 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			$args['products'][] = [
 				'name' => htmlspecialchars($product['name']),
 				'quantity' => (int) $product['quantity'],
-				'price' => $product['price'] * $product['quantity'],
-				'pricePerItem' => $product['price'],
+				'price' => $this->toOrderCurrency($product['price'] * $product['quantity'], $order),
+				'pricePerItem' => $this->toOrderCurrency($product['price'], $order),
 			];
 		}
+
+		// Two decimals, as on the pay page, so that the API can rebuild the signed text.
+		$args['priceAmount'] = number_format($args['priceAmount'], 2, '.', '');
+		$args['sig'] = $this->signCheckoutParams($args);
 
 		$data['button_confirm'] = $this->language->get('button_confirm');
 		$data['jovepay_link'] =
@@ -89,6 +93,33 @@ class Jovepay extends \Opencart\System\Engine\Controller
 	 * IPN / Webhook
 	 * ------------------------------------------------------------------
 	 */
+
+	/**
+	 * OpenCart keeps amounts in the shop's default currency. This gives the amount
+	 * the customer sees, in the currency the order was placed in.
+	 */
+	private function toOrderCurrency($amount, array $order)
+	{
+		return (float) $this->currency->format((float) $amount, $order['currency_code'], (float) $order['currency_value'], false);
+	}
+
+	/**
+	 * Signs the checkout parameters, so that a change made in the customer's
+	 * browser can be detected: HMAC-SHA256, keyed with the IPN secret, of
+	 * dataSource|apiKey|isTestnet|orderId|priceCurrency|priceAmount exactly as sent.
+	 * isTestnet is written as "true" or "false".
+	 */
+	private function signCheckoutParams(array $params)
+	{
+		return hash_hmac('sha256', implode('|', [
+			$params['dataSource'],
+			trim((string) $params['apiKey']),
+			$params['isTestnet'] ? 'true' : 'false',
+			$params['orderId'],
+			$params['priceCurrency'],
+			$params['priceAmount'],
+		]), trim((string) $this->config->get('payment_jovepay_ipn_secret')));
+	}
 
 	public function callback()
 	{
@@ -111,6 +142,13 @@ class Jovepay extends \Opencart\System\Engine\Controller
 
 	private function validateIpn(): array
 	{
+		// An empty key would let anyone compute a valid signature.
+		$secret = trim((string) $this->config->get('payment_jovepay_ipn_secret'));
+		if ($secret === '') {
+			$this->log->write('JOVEpay IPN refused: IPN Secret is not configured');
+			throw new \RuntimeException('IPN secret is not configured', 403);
+		}
+
 		if (empty($_SERVER['HTTP_X_JOVEPAY_SIG'])) {
 			throw new \RuntimeException('Missing HMAC signature', 403);
 		}
@@ -123,7 +161,7 @@ class Jovepay extends \Opencart\System\Engine\Controller
 		$expected = hash_hmac(
 			'sha256',
 			$raw,
-			trim($this->config->get('payment_jovepay_ipn_secret'))
+			$secret
 		);
 
 		if (!hash_equals($expected, trim($_SERVER['HTTP_X_JOVEPAY_SIG']))) {
@@ -151,6 +189,18 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			throw new \RuntimeException('Order not found', 404);
 		}
 
+		// OpenCart 4.0.2+ stores "jovepay.jovepay"; earlier versions use payment_code.
+		$payment_code = is_array($order['payment_method'] ?? null)
+			? ($order['payment_method']['code'] ?? '')
+			: ($order['payment_code'] ?? '');
+		if (explode('.', $payment_code)[0] !== 'jovepay') {
+			throw new \RuntimeException('Order does not use JOVEpay', 400);
+		}
+
+		if (filter_var($data['isTestnet'] ?? false, FILTER_VALIDATE_BOOLEAN) && $this->config->get('payment_jovepay_mode') === '1') {
+			throw new \RuntimeException('Testnet payment refused in mainnet mode', 400);
+		}
+
 		$payment_status = isset($data['paymentStatus']) ? (string) $data['paymentStatus'] : '';
 
 		if (!$this->canApplyStatus($order, $payment_status)) {
@@ -161,7 +211,9 @@ class Jovepay extends \Opencart\System\Engine\Controller
 			throw new \RuntimeException('Currency mismatch', 400);
 		}
 
-		if ((float) $data['priceAmount'] < (float) $order['total']) {
+		// The pay page rounds to two decimals, so allow half a cent, up to 1% of the total.
+		$total = $this->toOrderCurrency($order['total'], $order);
+		if ((float) $data['priceAmount'] + min(0.0051, $total * 0.01) < $total) {
 			throw new \RuntimeException('Amount less than order total', 400);
 		}
 
@@ -173,7 +225,7 @@ class Jovepay extends \Opencart\System\Engine\Controller
 		if ($status == 'finished') {
 			$this->update_status($order_id, 'finished', 'JOVEpay: Order has been paid.');
 		} else if ($status == 'partially_paid') {
-			$received = $data['actually_paid'] ?? '';
+			$received = $data['receivedPayAmount'] ?? '';
 			$this->update_status($order_id, 'partially_paid', 'JOVEpay: Your payment is partially paid. Please contact support@jovepay.com Amount received: ' . $received);
 		} else if ($status == 'confirming') {
 			$this->update_status($order_id, 'confirming', 'JOVEpay: Order is processing.');
@@ -277,11 +329,12 @@ class Jovepay extends \Opencart\System\Engine\Controller
 				return $this->redirectError('Invalid payment method.');
 			}
 		}
-		// TODO: Ensure that this order update is the first thing to happen before backend sends status update
-		if ($this->canApplyStatus($order, 'confirmed')) {
+		// Reaching this URL does not prove payment: only register the order as
+		// pending. The signed IPN moves it forward.
+		if ((int) $order['order_status_id'] === 0) {
 			$this->model_checkout_order->addHistory(
 				$order['order_id'],
-				$this->config->get('payment_jovepay_confirmed_status_id')
+				$this->config->get('payment_jovepay_sending_status_id')
 			);
 		}
 
